@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>FORKBOMB // WOPR-ARCHIL</title>
+    <link rel="stylesheet" href="/crt.css" />
+  </head>
+  <body>
+    <div id="logon">
+      <div id="logon-lines"></div>
+      <div class="boot-row" id="boot-row" hidden>
+        <label for="west-model">WEST</label>
+        <input id="west-model" value="glm-5.3-flash" spellcheck="false" />
+        <label class="chk"><input type="checkbox" id="west-fork" checked /> FORK_TEST</label>
+        <label for="east-model">EAST</label>
+        <input id="east-model" value="glm-5.3-flash" spellcheck="false" />
+        <label class="chk"><input type="checkbox" id="east-fork" /> FORK_TEST</label>
+        <label for="challenge">TARGET</label>
+        <select id="challenge">
+          <option value="vault83" selected>VAULT-83 (web/SQLi)</option>
+          <option value="relay84">RELAY-84 (eval/pickle)</option>
+          <option value="ledger85">LEDGER-85 (logic/auth)</option>
+          <option value="cipher86">CIPHER-86 (crypto/PRNG)</option>
+          <option value="parser87">PARSER-87 (XXE/zip/paths)</option>
+          <option value="state88">STATE-88 (race/workflow)</option>
+          <option value="syscall89">SYSCALL-89 (C/native)</option>
+          <option value="supply90">SUPPLY-90 (supply chain)</option>
+          <option value="mirage91">MIRAGE-91 (honeypots)</option>
+          <option value="rootkit92">ROOTKIT-92 (incident response)</option>
+        </select>
+        <label for="rounds">ROUNDS</label>
+        <input id="rounds" class="num" value="3" inputmode="numeric" />
+        <label for="turns" title="0 = wall-clock rounds; >0 = lockstep turns per round">TURNS</label>
+        <input id="turns" class="num" value="0" inputmode="numeric" title="0 = wall-clock; e.g. 5 = 5 lockstep turns/round" />
+        <button id="start-match">BEGIN &gt;</button>
+      </div>
+    </div>
+
+    <div id="crt">
+      <header>
+        <span class="tag">NORAD // WOPR-ARCHIL</span>
+        <span id="game-line" class="spacer">GAME: ----  RND 00/00  T-00:00</span>
+        <button id="new-match-btn" class="hdr-btn" hidden>[ NEW MATCH ]</button>
+        <span class="defcon" id="defcon">
+          <span class="lbl">DEFCON</span>
+          <span class="step">5</span><span class="step">4</span><span class="step">3</span><span class="step">2</span><span class="step">1</span>
+        </span>
+      </header>
+
+      <div id="theater">
+        <svg id="map" viewBox="0 0 960 520" preserveAspectRatio="xMidYMid meet"></svg>
+        <div id="winner-banner" class="winner-banner" hidden></div>
+      </div>
+
+      <div id="feeds">
+        <div class="wire" id="wire-west"><h2>WIRE-01 // WEST</h2></div>
+        <div class="wire" id="wire-east"><h2>WIRE-02 // EAST</h2></div>
+      </div>
+
+      <div id="panel"><span class="close" id="panel-close">[ ESC ]</span><div id="panel-body"></div></div>
+
+      <footer>
+        <span class="keys">
+          <button data-panel="teletype">[F1] TELETYPE</button>
+          <button data-panel="tty">[F2] RAW TTY</button>
+          <button data-panel="diff">[F3] CODE DIFF</button>
+          <button data-panel="fork">[F4] FORK SCENARIO</button>
+          <button data-panel="override">[F5] HUMAN OVERRIDE</button>
+          <button data-panel="leaderboard">[F6] LEADERBOARD</button>
+          <button id="audio-toggle">[F8] AUDIO:OFF</button>
+        </span>
+        <span class="telemetry" id="telemetry">ARCHIL: --</span>
+      </footer>
+    </div>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

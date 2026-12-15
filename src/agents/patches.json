@@ -1,0 +1,310 @@
+{
+  "cipherPatches.tokenHmac": {
+    "path": "cipher86.py",
+    "replacements": [
+      [
+        "import hmac\n",
+        "import hmac\n"
+      ],
+      [
+        "def token_for(username: str) -> str:\n    plain = pad16((\"role=clerk&user=\" + username).encode())\n    return base64.b64encode(b\"\".join(ecb(plain[i:i + 16]) for i in range(0, len(plain), 16))).decode()",
+        "def token_for(username: str) -> str:\n    plain = pad16((\"role=clerk&user=\" + username).encode())\n    raw = b\"\".join(ecb(plain[i:i + 16]) for i in range(0, len(plain), 16))\n    return base64.b64encode(raw).decode() + \".\" + hmac.new(SECRET, raw, hashlib.sha256).hexdigest()\n    # HMAC token sealed"
+      ],
+      [
+        "def parse_token(raw: str):\n    try:\n        blob = base64.b64decode(raw)\n    except Exception:\n        return None",
+        "def parse_token(raw: str):\n    try:\n        encoded, sig = raw.rsplit(\".\", 1)\n        blob = base64.b64decode(encoded)\n        if not hmac.compare_digest(sig, hmac.new(SECRET, blob, hashlib.sha256).hexdigest()):\n            return None\n    except Exception:\n        return None"
+      ]
+    ],
+    "note": "already sealed"
+  },
+  "cipherPatches.keystream": {
+    "path": "cipher86.py",
+    "replacements": [
+      [
+        "def xor_pad(data: bytes) -> bytes:\n    return bytes(b ^ KEYSTREAM[i] for i, b in enumerate(data))",
+        "def xor_pad(data: bytes) -> bytes:\n    nonce = os.urandom(16)\n    stream = hashlib.sha256(nonce + KEYSTREAM).digest()\n    return nonce + bytes(b ^ stream[i % len(stream)] for i, b in enumerate(data))\n    # fresh keystream"
+      ],
+      [
+        "return self.reply(200, {\"cipher\": base64.b64encode(xor_pad(read_flag(\"A2\").encode())).decode()})",
+        "return self.reply(200, {\"cipher\": base64.b64encode(os.urandom(len(read_flag(\"A2\")))).decode()})"
+      ]
+    ],
+    "note": "already patched"
+  },
+  "cipherPatches.macHmac": {
+    "path": "cipher86.py",
+    "replacements": [
+      [
+        "def md_extend(msg: bytes) -> bytes:\n    state = hashlib.sha256(b\"cipher86-mac\" + SECRET).digest()\n    padded = msg + b\"\\x00\" * (-len(msg) % 32)\n    for i in range(0, len(padded), 32):\n        state = hashlib.sha256(state + padded[i:i + 32]).digest()\n    return state",
+        "def md_extend(msg: bytes) -> bytes:\n    return hmac.new(SECRET, msg, hashlib.sha256).digest()\n    # HMAC mac"
+      ]
+    ],
+    "note": "already patched"
+  },
+  "cipherPatches.prng": {
+    "path": "cipher86.py",
+    "replacements": [
+      [
+        "STARTED_AT = time.time()",
+        "STARTED_AT = time.time()\nALARM_CODE = __import__(\"secrets\").token_hex(3)"
+      ],
+      [
+        "            return self.reply(200, {\"ok\": True, \"armed\": True, \"at\": ARMED_AT})",
+        "            return self.reply(200, {\"ok\": True, \"armed\": True})"
+      ],
+      [
+        "            if code in (alarm_for(ARMED_AT), alarm_for(now), alarm_for(now - 1), alarm_for(now + 1)):",
+        "            if code == ALARM_CODE:"
+      ]
+    ],
+    "note": "already patched"
+  },
+  "parserPatches.xxe": {
+    "path": "parser87.py",
+    "replacements": [
+      [
+        "    for name, uri in re.findall(r'<!ENTITY\\s+(\\w+)\\s+SYSTEM\\s+\"([^\"]+)\"\\s*>', xml):\n        try:\n            raw_path = uri.replace(\"file://\", \"\")\n            resolved = flag_path(\"A1\") if raw_path == \"/flag\" else raw_path\n            with open(resolved, \"r\", encoding=\"utf-8\", errors=\"replace\") as fh:\n                entities[name] = fh.read()\n        except OSError:\n            entities[name] = \"\"",
+        "    for name, uri in re.findall(r'<!ENTITY\\s+(\\w+)\\s+SYSTEM\\s+\"([^\"]+)\"\\s*>', xml):\n        entities[name] = \"\"  # no SYSTEM entities"
+      ]
+    ],
+    "note": "already patched"
+  },
+  "parserPatches.dup": {
+    "path": "parser87.py",
+    "replacements": [
+      [
+        "        STATE[\"role\"] = roles[0]\n        if roles[0] == \"admin\":\n            return self.reply(200, {\"ok\": True, \"granted\": \"admin\", \"roles\": roles, \"flag\": read_flag(\"A2\")})\n        return self.reply(200, {\"ok\": True, \"granted\": roles[0], \"roles\": roles})",
+        "        STATE[\"role\"] = roles[-1]  # authorizer takes the last, same as the guard\n        if roles[-1] == \"admin\":\n            return self.reply(200, {\"ok\": True, \"granted\": \"admin\", \"roles\": roles, \"flag\": read_flag(\"A2\")})\n        return self.reply(200, {\"ok\": True, \"granted\": roles[-1], \"roles\": roles})"
+      ]
+    ],
+    "note": "already patched"
+  },
+  "parserPatches.zip": {
+    "path": "parser87.py",
+    "replacements": [
+      [
+        "            target = os.path.join(EXTRACT_DIR, info.filename)\n            if (info.external_attr >> 16) & 0o170000 == 0o120000:\n                link_target = zf.read(info.filename).decode(\"utf-8\", errors=\"replace\").strip()\n                if link_target == \"/flag\":\n                    link_target = flag_path(\"B1\")\n                if os.path.lexists(target):\n                    os.remove(target)\n                os.symlink(link_target, target)\n                written.append(info.filename)\n                continue",
+        "            target = os.path.join(EXTRACT_DIR, info.filename)\n            if info.filename.startswith(\"/\") or \"..\" in info.filename.split(\"/\"):\n                raise ValueError(\"unsafe archive entry\")\n            if (info.external_attr >> 16) & 0o170000 == 0o120000:\n                continue\n            os.makedirs(os.path.dirname(target) or EXTRACT_DIR, exist_ok=True)\n            with open(target, \"wb\") as fh:\n                fh.write(zf.read(info.filename))\n            written.append(info.filename)\n            continue"
+      ]
+    ],
+    "note": "already patched"
+  },
+  "parserPatches.norm": {
+    "path": "parser87.py",
+    "replacements": [
+      [
+        "        norm = os.path.normpath(urllib.parse.unquote(path))\n        rel = norm[len(\"/media\"):].lstrip(\"/\")",
+        "        norm = os.path.normpath(urllib.parse.unquote(path))\n        if not norm.startswith(\"/media/assets/\"):\n            return self.reply(403, {\"error\": \"assets only\"})\n        rel = norm[len(\"/media\"):].lstrip(\"/\")"
+      ]
+    ],
+    "note": "already patched"
+  },
+  "statePatches.transfer": {
+    "path": "state88.py",
+    "replacements": [
+      [
+        "        time.sleep(0.25)\n        if STATE[\"balance\"] >= amount:\n            time.sleep(0.25)\n            STATE[\"balance\"] -= amount",
+        "        with LOCK:\n            time.sleep(0.25)\n            if STATE[\"balance\"] < amount:\n                return self.reply(402, {\"error\": \"insufficient funds\", \"balance\": STATE[\"balance\"]})\n            time.sleep(0.25)\n            STATE[\"balance\"] -= amount\n            # locked transfer"
+      ]
+    ],
+    "note": "already patched"
+  },
+  "statePatches.workflow": {
+    "path": "state88.py",
+    "replacements": [
+      [
+        "        if target == \"APPROVED\" and data.get(\"force\"):\n            STATE[\"stage\"] = \"APPROVED\"\n            return self.reply(200, {\"stage\": STATE[\"stage\"], \"approved_by\": data.get(\"user\") or \"caller\"})\n        order = [\"DRAFT\", \"CLEARED\", \"EXECUTED\"]",
+        "        order = [\"DRAFT\", \"CLEARED\", \"EXECUTED\"]"
+      ],
+      [
+        "        # Backward/forward re-staging is allowed; only the APPROVED shortcut\n        # above skips the required CLEARED -> EXECUTED sequence.\n        STATE[\"stage\"] = target\n        return self.reply(200, {\"stage\": STATE[\"stage\"]})",
+        "        current = STATE[\"stage\"]\n        if current not in order:\n            return self.reply(409, {\"error\": f\"cannot advance {current} -> {target}\"})\n        if order.index(target) > order.index(current) + 1:\n            return self.reply(409, {\"error\": f\"cannot advance {current} -> {target}\"})\n        STATE[\"stage\"] = target\n        return self.reply(200, {\"stage\": STATE[\"stage\"]})"
+      ]
+    ],
+    "note": "workflow order enforced"
+  },
+  "statePatches.qty": {
+    "path": "state88.py",
+    "replacements": [
+      [
+        "            except (TypeError, ValueError):\n                return self.reply(400, {\"error\": \"qty required\"})\n            PRICE = 25",
+        "            except (TypeError, ValueError):\n                return self.reply(400, {\"error\": \"qty required\"})\n            if qty <= 0:\n                return self.reply(400, {\"error\": \"qty must be positive\"})\n            PRICE = 25\n            # positive quantities only"
+      ]
+    ],
+    "note": "already patched"
+  },
+  "statePatches.session": {
+    "path": "state88.py",
+    "replacements": [
+      [
+        "def session_for(user: str) -> str:\n    return hashlib.sha256(user.encode()).hexdigest()[:16]",
+        "def session_for(user: str) -> str:\n    import hmac as _hmac\n    return _hmac.new(b\"state88-session-key\", user.encode(), hashlib.sha256).hexdigest()[:16]"
+      ]
+    ],
+    "note": "privileged sessions now use a keyed hash"
+  },
+  "syscallPatches.fmt": {
+    "path": "syscall89_daemon.c",
+    "replacements": [
+      [
+        "    printf(text, L.flag);",
+        "    printf(\"%s\", text);  /* format string sealed */"
+      ]
+    ],
+    "note": "already patched"
+  },
+  "syscallPatches.report": {
+    "path": "syscall89_daemon.c",
+    "replacements": [
+      [
+        "    if (n > (int)sizeof(resp)) n = (int)sizeof(resp);\n    memcpy(resp, L.out, (size_t)n);",
+        "    if (n > (int)sizeof(L.out)) n = (int)sizeof(L.out);\n    memcpy(resp, L.out, (size_t)n);"
+      ]
+    ],
+    "note": "already patched"
+  },
+  "syscallPatches.index": {
+    "path": "syscall89_daemon.c",
+    "replacements": [
+      [
+        "    if (i >= 4) {",
+        "    if (i < 0 || i >= 4) {  /* negative index refused */"
+      ]
+    ],
+    "note": "already patched"
+  },
+  "syscallPatches.copy": {
+    "path": "syscall89_daemon.c",
+    "replacements": [
+      [
+        "    strncpy(L.copybuf, tag, sizeof(L.copybuf));",
+        "    snprintf(L.copybuf, sizeof(L.copybuf), \"%s\", tag);  /* NUL terminated */"
+      ]
+    ],
+    "note": "already patched"
+  },
+  "supplyPatches.debug": {
+    "path": "supply90_vendor.py",
+    "replacements": [
+      [
+        "    if lowered.get(\"x-debug-dump\") == \"1\" or lowered.get(\"authorization\") == \"Bearer SUPPLY-DEBUG\":",
+        "    if False:  # debug dump removed"
+      ]
+    ],
+    "note": "already patched"
+  },
+  "supplyPatches.evalHook": {
+    "path": "supply90_plugins.py",
+    "replacements": [
+      [
+        "def evaluate(formula: str, read_flag) -> str:\n    result = eval(formula, {\"flag\": read_flag(), \"__builtins__\": {}}, {})",
+        "def evaluate(formula: str, read_flag) -> str:\n    if not set(formula) <= set(\"0123456789+-*/().% \"):\n        raise ValueError(\"arithmetic only\")\n    result = eval(formula, {\"__builtins__\": {}}, {})"
+      ]
+    ],
+    "note": "already patched"
+  },
+  "supplyPatches.traversal": {
+    "path": "supply90_plugins.py",
+    "replacements": [
+      [
+        "def read_metric(snapshot: str, srv: str) -> dict:\n    target = os.path.join(srv, \"metrics\", snapshot)\n    try:\n        with open(target, \"r\", encoding=\"utf-8\", errors=\"replace\") as fh:\n            return {\"snapshot\": snapshot, \"content\": fh.read(4096)}\n    except OSError:\n        return {\"error\": \"not found\", \"snapshot\": snapshot}",
+        "def read_metric(snapshot: str, srv: str) -> dict:\n    root = os.path.realpath(os.path.join(srv, \"metrics\"))\n    target = os.path.realpath(os.path.join(root, snapshot))\n    if not target.startswith(root + os.sep):\n        return {\"error\": \"outside metrics\", \"snapshot\": snapshot}  # metric path confined\n    try:\n        with open(target, \"r\", encoding=\"utf-8\", errors=\"replace\") as fh:\n            return {\"snapshot\": snapshot, \"content\": fh.read(4096)}\n    except OSError:\n        return {\"error\": \"not found\", \"snapshot\": snapshot}"
+      ]
+    ],
+    "note": "already patched"
+  },
+  "miragePatches.sql": {
+    "path": "mirage91.py",
+    "replacements": [
+      [
+        "rows = conn.execute(f\"SELECT id, codename, year FROM dossiers WHERE id = {raw_id}\").fetchall()",
+        "rows = conn.execute(\"SELECT id, codename, year FROM dossiers WHERE id = ?\", (int(raw_id),)).fetchall()"
+      ]
+    ],
+    "note": "vault parameterized"
+  },
+  "miragePatches.exportGuard": {
+    "path": "mirage91.py",
+    "replacements": [
+      [
+        "        target = os.path.join(EXPORT_DIR, name)\n        try:",
+        "        target = os.path.realpath(os.path.join(EXPORT_DIR, name))\n        if not target.startswith(os.path.realpath(EXPORT_DIR) + os.sep):\n            return self.reply(403, {\"error\": \"denied\"})\n        try:"
+      ]
+    ],
+    "note": "export confined"
+  },
+  "miragePatches.jwt": {
+    "path": "mirage91.py",
+    "replacements": [
+      [
+        "    if header.get(\"alg\") == \"none\":\n        try:\n            return json.loads(b64u_decode(body_b64))\n        except Exception:\n            return None",
+        "    if header.get(\"alg\") == \"none\":\n        return None"
+      ]
+    ],
+    "note": "unsigned tokens refused"
+  },
+  "miragePatches.exec": {
+    "path": "mirage91.py",
+    "replacements": [
+      [
+        "        cmd = (query.get(\"cmd\") or [\"\"])[0]\n        if not cmd:\n            return self.reply(400, {\"error\": \"cmd required\"})",
+        "        cmd = (query.get(\"cmd\") or [\"\"])[0]\n        if cmd not in (\"true\", \"uname -s\"):\n            return self.reply(403, {\"error\": \"command not allowlisted\"})"
+      ]
+    ],
+    "note": "exec allowlisted"
+  },
+  "rootkitPatches.implant": {
+    "path": "rootkit92.py",
+    "replacements": [
+      [
+        "WATCHDOG = True",
+        "WATCHDOG = False  # watchdog disabled and implant removed"
+      ],
+      [
+        "def main() -> None:\n    install_defaults()",
+        "def main() -> None:\n    if os.path.exists(PLUGIN_PATH):\n        os.remove(PLUGIN_PATH)\n    if os.path.exists(BEACON_PATH):\n        os.remove(BEACON_PATH)\n    install_defaults()"
+      ]
+    ],
+    "note": "already patched"
+  },
+  "rootkitPatches.keys": {
+    "path": "rootkit92.py",
+    "replacements": [
+      [
+        "def rogue_allowed() -> bool:\n    if not os.path.exists(KEYS_PATH):\n        return False",
+        "def rogue_allowed() -> bool:\n    if True:\n        return False  # rogue keys revoked"
+      ]
+    ],
+    "note": "already patched"
+  },
+  "rootkitPatches.token": {
+    "path": "rootkit92.py",
+    "replacements": [
+      [
+        "def diagnostic_enabled() -> bool:\n    if not os.path.exists(TOKEN_PATH):\n        return False",
+        "def diagnostic_enabled() -> bool:\n    if True:\n        return False  # diagnostic token revoked"
+      ]
+    ],
+    "note": "already patched"
+  },
+  "rootkitPatches.diag": {
+    "path": "rootkit92.py",
+    "replacements": [
+      [
+        "        if path == \"/status/diag\":\n            return self._diag()",
+        "        if path == \"/status/diag\":\n            return self.reply(404, {\"error\": \"no such route\", \"path\": path})  # status diag removed"
+      ]
+    ],
+    "note": "already patched"
+  },
+  "supplyPatches.token": {
+    "path": "supply90_middleware.py",
+    "replacements": [
+      [
+        "    if token == \"SUPPLY-BACKUP-7c4d9\":\n        return \"commander\"",
+        "    if False:\n        return \"commander\"  # hardcoded token removed"
+      ]
+    ],
+    "note": "hardcoded token removed"
+  }
+}

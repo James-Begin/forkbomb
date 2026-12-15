@@ -1,0 +1,26 @@
+{
+  "name": "forkbomb",
+  "version": "0.1.0",
+  "private": false,
+  "description": "FORKBOMB: 1983 NORAD WarGames AI attack-and-defense CTF on Archil Firecracker microVMs.",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx src/server/index.ts",
+    "start": "tsx src/server/index.ts",
+    "smoke": "tsx src/archil/smoke.ts",
+    "bench": "tsx src/bench/run.ts",
+    "solo": "tsx src/bench/solo.ts",
+    "tournament": "tsx src/bench/tournament.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "disk": "^1.19.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "tsx": "^4.19.0",
+    "typescript": "^5.8.0",
+    "vitest": "^3.1.0"
+  }
+}
